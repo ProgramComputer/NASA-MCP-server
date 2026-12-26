@@ -20,7 +20,7 @@ Wildfire answers were wrong by default and are fixed, and Earthdata searches now
 - `wildfire-report` prompt: finds a fire and combines imagery, fire detections, weather and datasets.
 - With `EARTHDATA_TOKEN` set, `nasa_harmony_options`, `nasa_harmony_submit`, `nasa_harmony_status` and `nasa_harmony_control` crop, convert and reproject files with NASA Harmony. They are not listed otherwise. Submit and control change jobs on your Earthdata account; every other tool is still read-only.
 - The server tells AI apps how to find a dataset, check that it has data for the place and time, and explain how to get it.
-- Listed in the MCP registry as `io.github.ProgramComputer/nasa-mcp-server`.
+- Ready for the MCP registry, as `io.github.ProgramComputer/nasa-mcp-server`.
 
 ### Changes to existing results
 

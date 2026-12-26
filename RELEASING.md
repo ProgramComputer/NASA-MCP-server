@@ -46,7 +46,7 @@ npm's OIDC authorizes `npm stage publish` and `npm publish` only. Approving a st
    ```
 8. Confirm `npm view @programcomputer/nasa-mcp-server dist-tags.latest` is `X.Y.Z` and that `npx -y @programcomputer/nasa-mcp-server@latest --version` prints it from a fresh cache. Then publish the GitHub Release with the version, commit, notes and the workflow run link.
 
-9. List the version in the [MCP registry](https://registry.modelcontextprotocol.io): `gh workflow run publish-mcp-registry.yml -f tag=vX.Y.Z`. It signs in with GitHub's OIDC, so no secret is needed. The registry checks `mcpName` in the published npm package, so run it only after step 5, and it never accepts the same version twice.
+9. List the version in the [MCP registry](https://registry.modelcontextprotocol.io): `gh workflow run publish-mcp-registry.yml -f tag=vX.Y.Z`. It signs in with GitHub's OIDC, so no secret is needed. The registry checks `mcpName` in the published npm package, so it cannot work before step 5. Run it after step 8: a listing cannot be edited, and a version cannot be reused.
 
 ## If something fails
 

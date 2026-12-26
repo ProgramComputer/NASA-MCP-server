@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ProgramComputer/nasa-mcp-server",
   "title": "NASA MCP Server (unofficial)",
-  "description": "Unofficial: Earthdata search, wildfires, satellite imagery, weather, asteroids and space data",
+  "description": "Unofficial server for NASA and JPL data: wildfires, satellite images, Earthdata, weather, asteroids",
   "repository": {
     "url": "https://github.com/ProgramComputer/NASA-MCP-server",
     "source": "github"
@@ -22,21 +22,18 @@
         {
           "name": "NASA_API_KEY",
           "description": "Free api.nasa.gov key, used only for asteroid flybys (NEO), InSight weather and Mars rover photos",
-          "isRequired": false,
           "isSecret": true,
           "format": "string"
         },
         {
           "name": "FIRMS_MAP_KEY",
           "description": "Free FIRMS key, used only for fire detection data",
-          "isRequired": false,
           "isSecret": true,
           "format": "string"
         },
         {
           "name": "EARTHDATA_TOKEN",
           "description": "Earthdata Login token, used only for cropping and converting files with NASA Harmony",
-          "isRequired": false,
           "isSecret": true,
           "format": "string"
         }

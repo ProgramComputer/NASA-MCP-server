@@ -63,4 +63,5 @@ jobs:
           tar xzf mcp-publisher.tar.gz mcp-publisher
 
       - run: ./mcp-publisher login github-oidc
-      - run: ./mcp-publisher publish
+      # Lets a run be repeated when the registry accepted the listing but the reply was lost.
+      - run: ./mcp-publisher publish --skip-existing
