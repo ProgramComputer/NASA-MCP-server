@@ -40,8 +40,8 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like v1.2.3"; exit 1; }
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # Uses main, not the tag: tags never change, and the listing text may need a fix before it is published.
         with:
-          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
 
       - name: server.json must match the tag and the published package

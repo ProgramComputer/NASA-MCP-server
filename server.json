@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ProgramComputer/nasa-mcp-server",
-  "title": "NASA MCP Server (unofficial)",
+  "title": "NASA MCP Server",
   "description": "Unofficial server for NASA and JPL data: wildfires, satellite images, Earthdata, weather, asteroids",
   "repository": {
     "url": "https://github.com/ProgramComputer/NASA-MCP-server",
