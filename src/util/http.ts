@@ -53,7 +53,7 @@ export function looksLikeHtml(text: string): boolean {
 
 /**
  * Extracts a short, sanitized error message from an upstream error body.
- * Understands the JSON error shapes used by CMR, api.nasa.gov, JPL and the TLE API.
+ * Understands the JSON error shapes used by CMR, api.nasa.gov, JPL, Harmony and the TLE API.
  */
 export function summarizeErrorBody(text: string, contentType: string): string {
   const trimmed = text.trim();
@@ -69,6 +69,7 @@ export function summarizeErrorBody(text: string, contentType: string): string {
         parsed.error_message,
         parsed.msg,
         parsed.message,
+        parsed.description,
         typeof parsed.error === 'string' ? parsed.error : undefined
       ];
       const found = candidates.find((c) => typeof c === 'string' && c.trim());

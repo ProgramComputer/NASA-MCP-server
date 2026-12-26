@@ -198,6 +198,8 @@ export function buildCmrRequest(plan: SearchPlan, baseUrl: string): { url: URL; 
     } else if (Array.isArray(value)) {
       if (value.length === 1) url.searchParams.set(field, String(value[0]));
       else for (const item of value) url.searchParams.append(`${field}[]`, String(item));
+      // CMR otherwise requires a record to touch every polygon.
+      if (field === 'polygon' && value.length > 1) url.searchParams.set('options[polygon][or]', 'true');
     } else {
       url.searchParams.set(field, String(value));
     }
@@ -346,7 +348,7 @@ export const cmrTool = defineTool({
   title: 'NASA Earthdata CMR search',
   description:
     'Search NASA\'s Common Metadata Repository (CMR) for Earth science collections (datasets) or granules (files). ' +
-    'Supports identifiers, temporal and spatial filters (bounding_box, point, polygon, line, circle), platform/instrument/project, facets and sorting. ' +
+    'Supports identifiers, temporal and spatial filters (bounding_box, point, polygon or GeoJSON, line, circle), platform/instrument/project, facets and sorting. ' +
     'Returns a compact normalized envelope by default (response_mode raw for upstream metadata) and a next_cursor for Search After pagination: ' +
     'continue by passing only {"cursor": next_cursor}. Collection matches describe datasets; they do not prove granules exist for a given time or place. No API key needed.',
   inputSchema: cmrInputSchema,

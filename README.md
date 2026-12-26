@@ -2,7 +2,32 @@
 
 # NASA MCP Server
 
-A Model Context Protocol (MCP) server for NASA APIs, providing a standardized interface for AI models to interact with NASA's vast array of data sources. This server implements the official Model Context Protocol specification.
+Ask your AI app about wildfires, satellite imagery, weather, Earth science datasets, asteroids and space missions, using NASA's public data.
+
+<table>
+<tr>
+<td width="55%">
+<img src="https://raw.githubusercontent.com/ProgramComputer/NASA-MCP-server/main/docs/images/park-fire-2024-07-26.jpg" alt="Satellite view of California's Park Fire: a dark burn scar edged in red fire detections, with smoke blowing north-east">
+</td>
+<td>
+
+**"Write a wildfire report on California's Park Fire, July 2024."**
+
+The server finds the fire, shows it from space with active fires in red, adds the weather, and lists datasets to dig into. No API key needed; a free FIRMS key adds fire counts and intensity.
+
+<a href="https://cursor.com/install-mcp?name=nasa&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBwcm9ncmFtY29tcHV0ZXIvbmFzYS1tY3Atc2VydmVyQGxhdGVzdCJdfQ%3D%3D"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Cursor"></a>
+
+<a href="https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522nasa%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522%2540programcomputer%252Fnasa-mcp-server%2540latest%2522%255D%257D"><img src="https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square" alt="Install in VS Code"></a>
+
+Other apps: see [Installation](#installation).
+
+</td>
+</tr>
+</table>
+
+<sub>Park Fire, California, 26 July 2024, as returned by `nasa_gibs`. Red marks active fires detected by the VIIRS instrument on NOAA-20. Imagery: NASA GIBS.</sub>
+
+**This project is not affiliated with, endorsed by, or related to NASA.** See the [disclaimer](#disclaimer).
 
 Big thanks to the MCP community for their support and guidance!
 
@@ -21,6 +46,9 @@ Big thanks to the MCP community for their support and guidance!
 
 Ask your MCP client things like:
 
+* "Which fires over 20,000 acres burned in the western US in July 2026? Show me the biggest one from space."
+* "Find a daily rainfall dataset, check that it covers Kenya in March 2024, and show me how to download it."
+* "Which papers used NASA's IMERG rainfall data to study cyclones?"
 * "Show me today's Astronomy Picture of the Day and explain what it shows."
 * "Were there any solar storms in September 2026: strong flares, Earth-directed CMEs or geomagnetic storms?"
 * "Which asteroids fly past Earth today, and which one comes closest?"
@@ -50,7 +78,7 @@ Ask your MCP client things like:
 
 You don't start an MCP server yourself. Your AI app (Claude, Cursor, VS Code, Codex and others) launches it in the background, so installing it means adding an entry to that app's MCP configuration. The only prerequisite is [Node.js](https://nodejs.org/) 22 or newer; `npx` downloads the server the first time the app starts it.
 
-Most tools need no API key. `NASA_API_KEY` (free at <https://api.nasa.gov/>; `DEMO_KEY` works for light use) is only used by `nasa_neo`, `nasa_insight_weather` and `nasa_mars_rover`, and `FIRMS_MAP_KEY` only by `nasa_firms`. Leave out the `env` block if you don't need them.
+Most tools need no API key. `NASA_API_KEY` (free at <https://api.nasa.gov/>; `DEMO_KEY` works for light use) is only used by `nasa_neo`, `nasa_insight_weather` and `nasa_mars_rover`, `FIRMS_MAP_KEY` only by `nasa_firms`, and `EARTHDATA_TOKEN` only by the `nasa_harmony_*` tools. Leave out the `env` block if you don't need them.
 
 **Using an AI coding agent (Claude Code, Codex, Cursor, VS Code agent mode)?** Paste this into it:
 
@@ -232,6 +260,7 @@ The server can be configured with the following environment variables:
 |----------|-------------|
 | `NASA_API_KEY` | Your NASA API key (get at api.nasa.gov); used by NEO and InSight weather |
 | `FIRMS_MAP_KEY` | Your FIRMS MAP_KEY for fire data (get at firms.modaps.eosdis.nasa.gov/api/map_key); separate from `NASA_API_KEY` |
+| `EARTHDATA_TOKEN` | Your Earthdata Login token (create at urs.earthdata.nasa.gov, lasts 60 days); turns on the NASA Harmony tools, which crop and convert files. With `MCP_TRANSPORT=http`, everyone who can reach the server uses this account |
 | `NASA_MCP_CMR_URL` | Optional CMR search URL (default: `https://cmr.earthdata.nasa.gov/search`) |
 | `MCP_TRANSPORT` | Transport mode: `stdio` (default) or `http` for Streamable HTTP |
 | `MCP_HTTP_HOST` | Host for Streamable HTTP mode (default: `127.0.0.1`) |
@@ -291,7 +320,9 @@ This MCP server integrates the following NASA APIs:
 
 4. **Earth Data APIs**:
    - GIBS (Global Imagery Browse Services)
-   - CMR (Common Metadata Repository) - Enhanced with advanced search capabilities
+   - CMR (Common Metadata Repository): datasets and files, plus their variables, services, web tools and citations
+   - KMS (Keyword Management Service): official Earth science terms
+   - Harmony (cropping, converting and reprojecting files; needs `EARTHDATA_TOKEN`)
    - EPIC (Earth Polychromatic Imaging Camera)
    - FIRMS (Fire Information for Resource Management System)
 
@@ -331,9 +362,27 @@ For a range, send `start_date` and `end_date` (up to 100 days) instead of `date`
 {
   "method": "nasa/gibs",
   "params": {
-    "layer": "MODIS_Terra_CorrectedReflectance_TrueColor", // Required: Layer ID
-    "date": "2023-01-01", // Required: YYYY-MM-DD format
-    "format": "png" // Optional: "png" or "jpg"
+    "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor,VIIRS_NOAA20_Thermal_Anomalies_375m_All", // Required: one layer, or up to 5 drawn bottom to top
+    "date": "2024-07-26", // Required: YYYY-MM-DD format
+    "bbox": "-122.6,39.3,-120.6,40.8", // Optional: west,south,east,north; defaults to the whole globe
+    "resolution": 400, // Optional: pixels per degree; by default the longest side is 1024 pixels
+    "format": "jpg" // Optional: "png" or "jpg"; chosen from the layer by default
+  }
+}
+```
+
+### EONET (Earth Observatory Natural Event Tracker)
+
+```json
+{
+  "method": "nasa/eonet",
+  "params": {
+    "category": "wildfires", // Optional: event type
+    "start_date": "2026-07-01", // Optional: or "days" for the last N days (default 60)
+    "end_date": "2026-07-31", // Optional
+    "bbox": "-125,31,-102,49", // Optional: west,south,east,north
+    "mag_id": "ac", // Optional: unit for mag_min and mag_max, here acres
+    "mag_min": 20000 // Optional: smallest size
   }
 }
 ```
@@ -369,7 +418,7 @@ For a range, send `start_date` and `end_date` (up to 100 days) instead of `date`
 }
 ```
 
-Results come back in a compact format by default (`"response_mode": "raw"` returns CMR's own metadata, and `fields` picks which fields to return). To get the next page, send back only the `next_cursor` from the response:
+Results come back in a compact format by default (`"response_mode": "raw"` returns CMR's own metadata, and `fields` picks which fields to return). `polygon` also takes a GeoJSON Polygon or MultiPolygon. To get the next page, send back only the `next_cursor` from the response:
 
 ```json
 {
@@ -388,7 +437,7 @@ Results come back in a compact format by default (`"response_mode": "raw"` retur
   "params": {
     "bbox": "-125,32,-114,42", // Required: west,south,east,north (or latitude, longitude and radius_km)
     "days": 1, // Optional: 1-5
-    "source": "VIIRS_SNPP_NRT" // Optional: FIRMS data source
+    "source": "VIIRS_NOAA20_NRT" // Optional: use VIIRS_NOAA20_SP for dates more than about three months ago
   }
 }
 ```
@@ -456,7 +505,7 @@ npm run build
 npx @modelcontextprotocol/inspector node dist/index.js
 ```
 
-The server reads `NASA_API_KEY` and `FIRMS_MAP_KEY` from a `.env` file in the working directory (see Development above). The Inspector prints a local URL; open it to list and call the tools.
+The server reads `NASA_API_KEY`, `FIRMS_MAP_KEY` and `EARTHDATA_TOKEN` from a `.env` file in the working directory (see Development above). The Inspector prints a local URL; open it to list and call the tools.
 
 ### Example Test Requests
 

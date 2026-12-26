@@ -53,10 +53,52 @@ FIRMS around a point (converted to a bbox):
 { "name": "nasa_firms", "arguments": { "latitude": 37.45, "longitude": -122.18, "radius_km": 25 } }
 ```
 
+Park Fire, California: active fires (red) over true-colour imagery:
+
+```json
+{ "name": "nasa_gibs", "arguments": { "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor,VIIRS_NOAA20_Thermal_Anomalies_375m_All", "date": "2024-07-26", "bbox": "-122.6,39.3,-120.6,40.8" } }
+```
+
 GIBS true-colour imagery:
 
 ```json
 { "name": "nasa_gibs", "arguments": { "layer": "MODIS_Terra_CorrectedReflectance_TrueColor", "date": "2024-01-01", "bbox": "-20,30,40,60", "resolution": 8 } }
+```
+
+EONET fires over 20,000 acres in July 2026, in the western US:
+
+```json
+{ "name": "nasa_eonet", "arguments": { "category": "wildfires", "start_date": "2026-07-01", "end_date": "2026-07-31", "bbox": "-125,31,-102,49", "mag_id": "ac", "mag_min": 20000 } }
+```
+
+Earthdata keywords, dataset variables and citations:
+
+```json
+{ "name": "nasa_cmr_keywords", "arguments": { "query": "rain" } }
+```
+
+```json
+{ "name": "nasa_cmr_lookup", "arguments": { "type": "variables", "collection_concept_id": "C2723754864-GES_DISC" } }
+```
+
+```json
+{ "name": "nasa_cmr_lookup", "arguments": { "type": "citations", "keyword": "wildfire smoke", "limit": 5 } }
+```
+
+Granules inside a GeoJSON area:
+
+```json
+{ "name": "nasa_cmr", "arguments": { "search_type": "granules", "collection_concept_id": "C2734197957-LPCLOUD", "temporal": "2024-07-26T00:00:00Z,2024-07-26T23:59:59Z", "polygon": { "type": "Polygon", "coordinates": [[[-122, 39.5], [-121, 39.5], [-121, 40.5], [-122, 40.5], [-122, 39.5]]] } } }
+```
+
+Harmony (needs `EARTHDATA_TOKEN`): what can be done with a dataset, then one cropped file:
+
+```json
+{ "name": "nasa_harmony_options", "arguments": { "collection_concept_id": "C2723754864-GES_DISC" } }
+```
+
+```json
+{ "name": "nasa_harmony_submit", "arguments": { "collection_concept_id": "C2723754864-GES_DISC", "bbox": "-122,39,-120,41", "start_date": "2024-07-26", "end_date": "2024-07-26", "max_files": 1 } }
 ```
 
 EONET open wildfires:

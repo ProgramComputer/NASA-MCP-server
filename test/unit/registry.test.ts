@@ -12,7 +12,8 @@ const EXPECTED_TOOLS = [
   'nasa_mars_rover', 'nasa_eonet', 'nasa_power', 'nasa_osdr_files', 'jpl_sbdb', 'jpl_fireball', 'jpl_jd_cal', 'jpl_nhats',
   'jpl_cad', 'jpl_sentry', 'jpl_horizons', 'jpl_horizons_file', 'jpl_periodic_orbits', 'jpl_scout',
   'nasa_insight_weather', 'nasa_tle', 'nasa_ssc_observatories', 'nasa_ssc_locations', 'nasa_techport', 'nasa_techtransfer',
-  'nasa_trek_layers', 'nasa_trek_tile', 'jpl_mission_design', 'nasa_mast_observations', 'nasa_mast_products', 'nasa_tess_ffi'
+  'nasa_trek_layers', 'nasa_trek_tile', 'jpl_mission_design', 'nasa_mast_observations', 'nasa_mast_products', 'nasa_tess_ffi',
+  'nasa_cmr_lookup', 'nasa_cmr_keywords', 'nasa_harmony_options', 'nasa_harmony_submit', 'nasa_harmony_status', 'nasa_harmony_control'
 ];
 
 describe('tool registry', () => {
@@ -52,8 +53,9 @@ describe('tool registry', () => {
       assert.equal(tool.inputSchema.type, 'object', tool.name);
       assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name} should reject unknown parameters`);
       assert.ok(tool.description.length > 20, tool.name);
-      assert.equal(tool.annotations?.readOnlyHint, true, tool.name);
-      assert.equal(tool.annotations?.destructiveHint, false, tool.name);
+      const changesJobs = ['nasa_harmony_submit', 'nasa_harmony_control'].includes(tool.name);
+      assert.equal(tool.annotations?.readOnlyHint, !changesJobs, tool.name);
+      assert.equal(tool.annotations?.destructiveHint, tool.name === 'nasa_harmony_control', tool.name);
       assert.equal(tool.annotations?.openWorldHint, true, tool.name);
       assert.equal('$schema' in tool.inputSchema, false);
     }

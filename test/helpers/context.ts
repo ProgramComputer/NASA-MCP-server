@@ -17,6 +17,7 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
   clearRegisteredSecrets();
   registerSecret(config.nasaApiKey);
   registerSecret(config.firmsMapKey);
+  registerSecret(config.earthdataToken);
   return config;
 }
 

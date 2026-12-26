@@ -4,13 +4,15 @@ import { ConfigurationError, ToolInputError, UpstreamError } from '../../util/er
 import { CsvParseError, parseCsv } from '../../util/csv';
 import { httpRequest, looksLikeHtml, summarizeErrorBody } from '../../util/http';
 import { redact } from '../../util/redact';
-import { boundingBoxSchema, formatBoundingBox, isoDate, todayUtc, daysBetween, type BoundingBox } from '../../util/validation';
+import { boundingBoxSchema, formatBoundingBox, isoDate, shiftDate, todayUtc, daysBetween, type BoundingBox } from '../../util/validation';
 import { json, text } from '../common';
 
 const SERVICE = 'NASA FIRMS Area API';
 export const FIRMS_BASE_URL = 'https://firms.modaps.eosdis.nasa.gov';
 const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 const KM_PER_DEGREE_LAT = 111.32;
+/** Near real-time sources are at most about this far behind; a bigger gap means the source has stopped. */
+const MAX_NRT_DELAY_DAYS = 2;
 
 export const FIRMS_SOURCES = [
   'LANDSAT_NRT',
@@ -19,6 +21,7 @@ export const FIRMS_SOURCES = [
   'VIIRS_NOAA20_NRT',
   'VIIRS_NOAA20_SP',
   'VIIRS_NOAA21_NRT',
+  'VIIRS_NOAA21_SP',
   'VIIRS_SNPP_NRT',
   'VIIRS_SNPP_SP'
 ] as const;
@@ -40,8 +43,8 @@ export const firmsInputSchema = z
       .describe('Half-width in kilometres of the box built around latitude/longitude (converted to a bbox before querying).')
       .optional(),
     days: z.int().min(1).max(5).default(1).describe('DAY_RANGE: number of days of detections (1-5).'),
-    date: isoDate('First day of the window (YYYY-MM-DD); FIRMS returns [date, date + days - 1]. Omit for the most recent data.').optional(),
-    source: z.enum(FIRMS_SOURCES).default('VIIRS_SNPP_NRT').describe('FIRMS sensor/product. *_NRT is near real-time, *_SP is standard processing.'),
+    date: isoDate('First day of the window (YYYY-MM-DD); FIRMS returns [date, date + days - 1]. Omit for the most recent data available.').optional(),
+    source: z.enum(FIRMS_SOURCES).default('VIIRS_NOAA20_NRT').describe('FIRMS sensor/product. *_NRT is near real-time (about the last three months), *_SP is standard processing (older dates). VIIRS_SNPP_NRT stopped on 2026-11-02.'),
     limit: z.int().min(1).max(2000).default(100).describe('Maximum detections returned (1-2000). total_detections reports the full count.')
   })
   .superRefine((args, ctx) => {
@@ -143,6 +146,32 @@ export function buildFirmsRequest(args: FirmsArgs, mapKey: string, baseUrl = FIR
   return { url: `${baseUrl}/${segments.map((s) => encodeURIComponent(s).replace(/%2C/gi, ',')).join('/')}`, bbox, derivedFrom };
 }
 
+/** Dates FIRMS has for a source, or undefined if it does not say. */
+async function sourceRange(ctx: ToolContext, mapKey: string, source: string): Promise<{ first: string; last: string } | undefined> {
+  try {
+    const url = `${FIRMS_BASE_URL}/api/data_availability/csv/${encodeURIComponent(mapKey)}/${source}`;
+    const table = parseCsv((await httpRequest(ctx.fetch, { service: SERVICE, url })).text());
+    const row = table.rows.find((values) => values[0]?.trim() === source);
+    const [first, last] = [row?.[1]?.trim(), row?.[2]?.trim()];
+    return first && last ? { first, last } : undefined;
+  } catch {
+    // The detections request succeeded; a failed availability lookup must not turn it into an error.
+    return undefined;
+  }
+}
+
+/**
+ * Explains an empty result that means "no data" rather than "no fires": FIRMS
+ * answers a date outside a source's range with an empty table, not an error.
+ */
+function availabilityWarning(source: string, range: { first: string; last: string }, start: string, end: string): string | undefined {
+  if (start >= range.first && end <= range.last) return undefined;
+  const known = `FIRMS has ${source} data only from ${range.first} to ${range.last}`;
+  if (start <= range.last && end >= range.first) return `${known}, so part of the requested window is missing.`;
+  const [better, note] = start > range.last ? ['VIIRS_NOAA20_NRT', 'for recent dates'] : ['VIIRS_NOAA20_SP', 'from April 2018, or MODIS_SP from November 2000'];
+  return `${known}, so this result means no data, not no fires. ${source === better ? 'Choose a date in that range.' : `Try source ${better} ${note}.`}`;
+}
+
 function parseDetections(body: string): { columns: string[]; rows: Array<Record<string, string | number | null>> } {
   let table;
   try {
@@ -171,6 +200,15 @@ function parseDetections(body: string): { columns: string[]; rows: Array<Record<
     return record;
   });
   return { columns, rows };
+}
+
+async function fetchDetections(ctx: ToolContext, url: string): Promise<ReturnType<typeof parseDetections>> {
+  const response = await httpRequest(ctx.fetch, { service: SERVICE, url, maxBytes: MAX_RESPONSE_BYTES, timeoutMs: 60_000 });
+  const body = response.text();
+  if (looksLikeHtml(body) || /^\s*(invalid|error)\b/i.test(body)) {
+    throw new UpstreamError(SERVICE, 'invalid_response', `${SERVICE} reported an error: ${summarizeErrorBody(body, response.contentType)}`, response.status);
+  }
+  return parseDetections(body);
 }
 
 export const firmsTool = defineTool({
@@ -215,12 +253,25 @@ export const firmsTool = defineTool({
 
     let result: FirmsResult;
     try {
-      const response = await httpRequest(ctx.fetch, { service: SERVICE, url: request.url, maxBytes: MAX_RESPONSE_BYTES, timeoutMs: 60_000 });
-      const body = response.text();
-      if (looksLikeHtml(body) || /^\s*(invalid|error)\b/i.test(body)) {
-        throw new UpstreamError(SERVICE, 'invalid_response', `${SERVICE} reported an error: ${summarizeErrorBody(body, response.contentType)}`, response.status);
+      let { columns, rows } = await fetchDetections(ctx, request.url);
+      if (rows.length === 0) {
+        const today = todayUtc(ctx.now());
+        const start = args.date ?? shiftDate(today, 1 - args.days);
+        const range = await sourceRange(ctx, mapKey, args.source);
+        if (range && !args.date && start > range.last && daysBetween(range.last, today) <= MAX_NRT_DELAY_DAYS) {
+          // Without a date FIRMS counts back from today (UTC), which has no data until the first satellite pass is processed.
+          const date = shiftDate(range.last, 1 - args.days);
+          const latest = buildFirmsRequest({ ...args, date }, mapKey);
+          ({ columns, rows } = await fetchDetections(ctx, latest.url));
+          base.query.date = date;
+          base.source.url = redact(latest.url);
+          base.warnings.push(`FIRMS has nothing for ${today} (UTC) yet, so this is the latest available: ${args.days} day(s) from ${date}.`);
+        } else if (range) {
+          const warning = availabilityWarning(args.source, range, start, args.date ? shiftDate(args.date, args.days - 1) : today);
+          if (warning) base.warnings.push(warning);
+          else if (!args.date && args.days === 1) base.warnings.push(`This covers only ${today} (UTC) so far. Use days 2 to include yesterday.`);
+        }
       }
-      const { columns, rows } = parseDetections(body);
       const detections = rows.slice(0, args.limit);
       if (rows.length > args.limit) {
         base.warnings.push(`Returned the first ${args.limit} of ${rows.length} detections; raise limit (max 2000) or narrow the bbox/days.`);
@@ -247,11 +298,11 @@ export const firmsTool = defineTool({
       return { isError: true, structuredContent: result, content: [text(result.error!.message), text(json(result))] };
     }
 
-    const window = args.date ? `${args.date} + ${args.days - 1} day(s)` : `most recent ${args.days} day(s)`;
+    const window = result.query.date ? `${result.query.date} + ${args.days - 1} day(s)` : `most recent ${args.days} day(s)`;
     const summary =
       result.status === 'no_results'
-        ? `No FIRMS ${args.source} detections in bbox ${request.bbox.join(',')} for ${window}.`
-        : `${result.total_detections} FIRMS ${args.source} detections in bbox ${request.bbox.join(',')} for ${window}; returning ${result.returned_count}.`;
+        ? `No FIRMS ${args.source} detections in bbox ${request.bbox.join(',')} for ${window}.${result.warnings.length ? ` ${result.warnings.join(' ')}` : ''}`
+        : `${result.total_detections} FIRMS ${args.source} detections in bbox ${request.bbox.join(',')} for ${window}; returning ${result.returned_count}.${!args.date && result.query.date ? ` FIRMS has nothing for today (UTC) yet, so this is the latest available.` : ''}`;
     return {
       structuredContent: result,
       content: [text(summary), text(json(result))],

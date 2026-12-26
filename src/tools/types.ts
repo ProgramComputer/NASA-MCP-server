@@ -63,6 +63,8 @@ export interface ToolDefinition<S extends z.ZodType = z.ZodType> {
   description: string;
   /** Extra accepted names beyond the generated slash/hyphen aliases. */
   aliases?: readonly string[];
+  /** Credential the tool cannot work without; tools/list leaves it out until that is configured. */
+  requires?: 'earthdataToken';
   inputSchema: S;
   outputSchema?: z.ZodType;
   /**
