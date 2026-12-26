@@ -49,7 +49,7 @@ Aliases: `nasa/gibs`
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `layer` | string | yes |  | GIBS layer identifier, or up to 5 separated by commas and drawn bottom to top. True colour: VIIRS_NOAA20_CorrectedReflectance_TrueColor (2018 on), MODIS_Terra_CorrectedReflectance_TrueColor (2000 on). Add ",VIIRS_NOAA20_Thermal_Anomalies_375m_All" to mark active fires in red. |
+| `layer` | string | yes |  | GIBS layer identifier, or up to 5 separated by commas and drawn bottom to top. True colour: VIIRS_NOAA20_CorrectedReflectance_TrueColor (2018 on), MODIS_Terra_CorrectedReflectance_TrueColor (2000 on). Add ",VIIRS_NOAA20_Thermal_Anomalies_375m_All" to mark active fires in red from 2020 on, or ",MODIS_Combined_Thermal_Anomalies_All" before that. |
 | `date` | string | yes |  | Imagery date (YYYY-MM-DD). |
 | `format` | `"png"` \\| `"jpg"` \\| `"jpeg"` |  |  | Image format. Defaults to jpg when a true-colour layer is included, otherwise png. |
 | `resolution` | number (>0–…) |  |  | Output resolution in pixels per degree. Omit to make the longest side 1024 pixels. MODIS and VIIRS imagery has about 400 pixels per degree of real detail. Each side is limited to 4096 pixels. |
@@ -84,7 +84,7 @@ Aliases: `nasa/cmr`
 | `bounding_box` | string or number[] |  |  | Bounding box west,south,east,north (lon/lat degrees). west > east crosses the antimeridian (supported by CMR). |
 | `bbox` | string or number[] |  |  | Compatibility alias for bounding_box (sent to CMR as bounding_box). |
 | `point` | string |  |  | Point "lon,lat". |
-| `polygon` | string or string[] or object |  |  | Area as a GeoJSON Polygon or MultiPolygon, or as text "lon1,lat1,...,lon1,lat1" (closed). Point order is corrected automatically. Up to about 280 points; holes are ignored; several polygons match records touching any of them. |
+| `polygon` | string or string[] or object |  |  | Area as a GeoJSON Polygon or MultiPolygon, or as text "lon1,lat1,...,lon1,lat1" (closed). Clockwise shapes are corrected automatically. Up to roughly 300 points; holes are ignored; several polygons match records touching any of them. Edges spanning 180 degrees of longitude or more are read the short way round, so use bounding_box for those. |
 | `line` | string |  |  | Line "lon1,lat1,lon2,lat2,...". |
 | `circle` | string |  |  | Circle "lon,lat,radius" with radius in metres (10-6000000). |
 | `platform` | string or string[] |  |  | Platform short name(s), e.g. Terra. |
@@ -115,7 +115,7 @@ Aliases: `nasa/cmr_lookup`, `nasa/cmr-lookup`
 |---|---|---|---|---|
 | `type` | `"variables"` \\| `"services"` \\| `"tools"` \\| `"citations"` | yes |  | variables: measurements in a dataset (units, scale, fill values). services: subsetting and access services. tools: web portals and software. citations: papers that used a dataset. |
 | `collection_concept_id` | string |  |  | Only records linked to this dataset (concept_id from nasa_cmr). |
-| `keyword` | string |  |  | Free-text search. For citations it is matched against the title. |
+| `keyword` | string |  |  | Free-text search. For citations, every word must appear in the title. |
 | `doi` | string |  |  | Citations only: DOI of the paper, e.g. 10.1175/JHM-D-15-0190.1. |
 | `limit` | integer (1–50) |  | `10` | Records per page (1-50). |
 | `page` | integer (1–1000) |  | `1` | Page number, starting at 1. |
@@ -160,7 +160,7 @@ Aliases: `nasa/harmony_submit`, `nasa/harmony-submit`
 | `format` | string |  |  | Output MIME type from nasa_harmony_options, e.g. application/netcdf or image/tiff. |
 | `output_crs` | string |  |  | Output projection, e.g. EPSG:4326. |
 | `concatenate` | boolean |  |  | Join the results into one file, if the dataset supports it. |
-| `max_files` | integer (1–2000) |  | `10` | Maximum number of input files to process. Raise it only after checking how many files match. |
+| `max_files` | integer (1–2000) |  |  | Maximum number of input files to process. Defaults to 10, or to all of granule_ids. Raise it only after checking how many files match. |
 
 ## `nasa_harmony_status` — Check NASA Harmony jobs
 
@@ -274,8 +274,8 @@ Aliases: `nasa/eonet`
 |---|---|---|---|---|
 | `category` | string |  |  | EONET category ID(s), comma-separated: drought, dustHaze, earthquakes, floods, landslides, manmade, seaLakeIce, severeStorms, snow, tempExtremes, volcanoes, waterColor, wildfires. |
 | `days` | integer (1–3650) |  |  | Only events active within this many prior days. Defaults to 60 when no dates are given; cannot be combined with start_date or end_date. |
-| `start_date` | string |  |  | Only events active on or after this date (YYYY-MM-DD). |
-| `end_date` | string |  |  | Only events active on or before this date (YYYY-MM-DD). |
+| `start_date` | string |  |  | Only events active on or after this date (YYYY-MM-DD). Alone, it means from then until today. |
+| `end_date` | string |  |  | Only events active on or before this date (YYYY-MM-DD). Alone, it means the 60 days up to it. |
 | `bbox` | string or number[] |  |  | Only events inside west,south,east,north in decimal degrees. west > east crosses the antimeridian. |
 | `mag_id` | `"ac"` \\| `"ha"` \\| `"mag_kts"` \\| `"mb"` \\| `"mi"` \\| `"ml"` \\| `"mms"` \\| `"mwb"` \\| `"mwc"` \\| `"mwr"` \\| `"sq_NM"` |  |  | Unit for mag_min/mag_max: ac (acres) or ha (hectares) for fires, mag_kts (wind speed in knots) for storms, sq_NM for sea ice, the others for earthquakes. ac and ha both match fires reported in either unit. |
 | `mag_min` | number |  |  | Minimum magnitude, in the unit of mag_id. |

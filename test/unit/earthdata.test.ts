@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { describe, it } from 'node:test';
+import { deflateSync } from 'node:zlib';
+import { isBlank } from '../../src/handlers/nasa/gibs';
 import { keywordRank } from '../../src/handlers/nasa/cmr/lookup';
 import { findPrompt } from '../../src/prompts';
 import { executeTool } from '../../src/tools/execute';
@@ -32,6 +35,15 @@ describe('nasa_eonet filters', () => {
     assert.equal((await call('nasa_eonet', {}, none)).calls[0].url.searchParams.get('days'), '60');
     const dated = (await call('nasa_eonet', { start_date: '2026-07-01', end_date: '2026-07-31' }, none)).calls[0].url.searchParams;
     assert.deepEqual([dated.get('start'), dated.get('end'), dated.get('days')], ['2026-07-01', '2026-07-31', null]);
+  });
+
+  it('always sends both dates, because EONET ignores one without the other', async () => {
+    const range = async (args: Record<string, unknown>) => {
+      const params = (await call('nasa_eonet', args, none)).calls[0].url.searchParams;
+      return [params.get('start'), params.get('end'), params.get('days')];
+    };
+    assert.deepEqual(await range({ end_date: '2024-07-24' }), ['2024-05-25', '2024-07-24', null]);
+    assert.deepEqual(await range({ start_date: '2026-09-01' }), ['2026-09-01', '2026-09-29', null]);
   });
 
   it('sends the box as west,north,east,south and splits it at the antimeridian', async () => {
@@ -79,7 +91,7 @@ describe('nasa_eonet filters', () => {
 });
 
 describe('nasa_gibs sizing and layers', () => {
-  const image = (bytes: number, type = 'image/jpeg'): Array<[string, Responder]> => [[GIBS, () => new Response(Buffer.alloc(bytes, 1), { headers: { 'content-type': type } })]];
+  const image = (bytes: number, type = 'image/jpeg'): Array<[string, Responder]> => [[GIBS, () => new Response(randomBytes(bytes), { headers: { 'content-type': type } })]];
   const TRUE_COLOUR = 'VIIRS_NOAA20_CorrectedReflectance_TrueColor';
 
   it('fits small areas to 1024 pixels as JPEG and stacks layers', async () => {
@@ -87,7 +99,7 @@ describe('nasa_gibs sizing and layers', () => {
     const params = calls[0].url.searchParams;
     assert.deepEqual([params.get('WIDTH'), params.get('HEIGHT'), params.get('FORMAT')], ['1024', '512', 'image/jpeg']);
     assert.equal(params.get('LAYERS'), `${TRUE_COLOUR},VIIRS_NOAA20_Thermal_Anomalies_375m_All`);
-    assert.doesNotMatch(text, /looks blank/);
+    assert.doesNotMatch(text, /single colour/);
   });
 
   it('allows any resolution that keeps the image within 4096 pixels, and names the largest that fits', async () => {
@@ -97,8 +109,33 @@ describe('nasa_gibs sizing and layers', () => {
     assert.match(tooBig.text, /10000x5000 image.*resolution of at most 409\.6/);
   });
 
-  it('says when an image looks blank, or is too large to return', async () => {
-    assert.match((await call('nasa_gibs', { layer: TRUE_COLOUR, date: '2026-12-19', bbox: '0,0,1,1', resolution: 400 }, image(1221))).text, /looks blank/);
+  /** An 8-bit palette PNG, all index 0 except the given pixels. */
+  const png = (size: number, dots: Array<[x: number, y: number]> = []) => {
+    const chunk = (type: string, body: Buffer) => Buffer.concat([Buffer.from([0, 0, body.length >> 8, body.length & 255]), Buffer.from(type), body, Buffer.alloc(4)]);
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(size, 0);
+    header.writeUInt32BE(size, 4);
+    header.set([8, 3], 8);
+    const rows = Buffer.alloc((size + 1) * size);
+    for (const [x, y] of dots) rows[y * (size + 1) + 1 + x] = 1;
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+  };
+
+  it('calls an image blank only when it is one colour, even with a single fire on it', () => {
+    assert.equal(isBlank(png(256), 'image/png'), true);
+    assert.equal(isBlank(png(256, [[200, 130]]), 'image/png'), false);
+    assert.equal(isBlank(Buffer.alloc(4892, 0x28), 'image/jpeg'), true);
+    assert.equal(isBlank(randomBytes(4892), 'image/jpeg'), false);
+    assert.equal(isBlank(Buffer.from('not an image'), 'image/png'), false);
+  });
+
+  it('explains a fire layer that does not reach back that far', async () => {
+    const { text } = await call('nasa_gibs', { layer: 'VIIRS_NOAA20_Thermal_Anomalies_375m_All', date: '2018-11-08' }, [[GIBS, () => textResponse('<ServiceExceptionReport><ServiceException>msShapefileOpen(): The requested shapefile</ServiceException></ServiceExceptionReport>', { headers: { 'content-type': 'text/xml' } })]]);
+    assert.match(text, /no data file for 2018-11-08.*MODIS_Combined_Thermal_Anomalies_All/);
+  });
+
+  it('says when an image is blank, or is too large to return', async () => {
+    assert.match((await call('nasa_gibs', { layer: 'X', date: '2026-12-19', bbox: '0,0,1,1' }, [[GIBS, () => new Response(png(256), { headers: { 'content-type': 'image/png' } })]])).text, /single colour/);
     const large = await call('nasa_gibs', { layer: TRUE_COLOUR, date: '2026-12-19', bbox: '0,0,1,1', format: 'png' }, image(6 * 1024 * 1024, 'image/png'));
     assert.equal(large.result.isError, true);
     assert.match(large.text, /over the 5 MB limit. Use format jpg/);
@@ -119,6 +156,8 @@ describe('nasa_firms empty results', () => {
     assert.match(partial.text, /part of the requested window is missing/);
     const covered = await call('nasa_firms', { bbox: '0,0,1,1', date: '2026-09-20' }, empty('VIIRS_NOAA20_NRT,2026-06-01,2026-09-29'));
     assert.deepEqual((covered.result.structuredContent as { warnings: string[] }).warnings, []);
+    const today = await call('nasa_firms', { bbox: '0,0,1,1' }, empty('VIIRS_NOAA20_NRT,2026-06-01,2026-09-29'));
+    assert.match(today.text, /covers only 2026-09-29 \(UTC\) so far/);
   });
 
   it('falls back to the latest day with data when today has none yet', async () => {
@@ -166,8 +205,9 @@ describe('nasa_cmr_lookup', () => {
 
   it('searches citation titles and DOIs, which the CMR keyword index does not cover', async () => {
     const route: Array<[string, Responder]> = [['cmr.earthdata.nasa.gov/search/citations', () => jsonResponse({ hits: 1, items: [{ meta: { 'concept-id': 'CIT1-T' }, umm: { Name: 'N', Identifier: '10.1/x', ResolutionAuthority: 'https://doi.org', CitationMetadata: { Title: 'T &amp; U', Year: 2024, Author: [{ Given: 'A', Family: 'B' }] } } }] })]];
-    const byTitle = await call('nasa_cmr_lookup', { type: 'citations', keyword: 'rain*' }, route);
-    assert.deepEqual([form(byTitle.calls[0]).get('title'), form(byTitle.calls[0]).get('keyword')], ['*rain\\**', null]);
+    const byTitle = await call('nasa_cmr_lookup', { type: 'citations', keyword: 'IMERG  rain*' }, route);
+    const sent = form(byTitle.calls[0]);
+    assert.deepEqual([sent.getAll('title[]'), sent.get('options[title][and]'), sent.get('keyword')], [['*IMERG*', '*rain\\**'], 'true', null]);
     assert.deepEqual(parsed(byTitle.text)[0], { concept_id: 'CIT1-T', title: 'T & U', authors: ['A B'], year: 2024, identifier: '10.1/x', url: 'https://doi.org/10.1/x' });
     const byDoi = await call('nasa_cmr_lookup', { type: 'citations', doi: 'https://doi.org/10.1/x' }, route);
     assert.equal(form(byDoi.calls[0]).get('identifier'), '10.1/x');
@@ -208,10 +248,21 @@ describe('GeoJSON areas', () => {
     assert.equal(areaSchema.parse({ type: 'Polygon', coordinates: [clockwise.slice(0, 4)] }), CCW, 'an open GeoJSON ring is closed');
   });
 
-  it('keeps the order right across the antimeridian', () => {
-    const box = '170,-10,-170,-10,-170,10,170,10,170,-10';
-    assert.equal(areaSchema.parse(box), box);
-    assert.equal(areaSchema.parse('170,-10,170,10,-170,10,-170,-10,170,-10'), box);
+  it('never flips a ring it cannot judge: across the antimeridian, around a pole, or over 180 degrees wide', () => {
+    for (const ring of ['170,-10,-170,-10,-170,10,170,10,170,-10', '170,-10,170,10,-170,10,-170,-10,170,-10', '0,60,90,60,180,60,-90,60,0,60', '0,-60,-90,-60,180,-60,90,-60,0,-60', '-170,-23,170,-23,170,23,-170,23,-170,-23', '-90,60,90,60,0,60,-90,60']) {
+      assert.equal(areaSchema.parse(ring), ring);
+    }
+  });
+
+  it('drops points that become equal when rounded', () => {
+    assert.equal(areaSchema.parse({ type: 'Polygon', coordinates: [[[0, 0], [2, 0], [2.000001, 0.000001], [2, 1], [0, 0]]] }), '0,0,2,0,2,1,0,0');
+  });
+
+  it('gives a usable cursor for many small polygons', async () => {
+    const parts = Array.from({ length: 60 }, (_, i) => [[[i, 0], [i + 1, 0], [i, 1], [i, 0]]]);
+    const first = await cmr({ polygon: { type: 'MultiPolygon', coordinates: parts }, limit: 1 });
+    const next = await cmr({ cursor: (first.result.structuredContent as { next_cursor: string }).next_cursor });
+    assert.equal(next.calls[0].url.searchParams.getAll('polygon[]').length, 60);
   });
 
   it('searches several polygons with OR and keeps them in the cursor', async () => {
@@ -308,10 +359,18 @@ describe('Harmony tools', () => {
     assert.match((await call('nasa_harmony_submit', { collection_concept_id: 'C1-TEST' }, [], { earthdataToken: TOKEN })).text, /say what to change/);
   });
 
+  it('processes every listed granule unless told otherwise', async () => {
+    const granule_ids = Array.from({ length: 25 }, (_, i) => `G${i}-T`);
+    const { calls } = await call('nasa_harmony_submit', { collection_concept_id: 'C1-TEST', granule_ids }, [[HARMONY, () => jsonResponse(running)]], { earthdataToken: TOKEN });
+    assert.equal(calls[0].url.searchParams.get('maxResults'), '25');
+  });
+
   it('explains a file the archive refused, which needs a one-time approval', async () => {
     const failed = { ...running, status: 'failed', errors: [{ url: 'https://data.gesdisc.earthdata.nasa.gov/x.nc4', message: 'Subsetter failed with error: 403 error retrieving' }] };
     const { text } = await call('nasa_harmony_status', { job_id: JOB }, [[HARMONY, () => jsonResponse(failed)]], { earthdataToken: TOKEN });
     assert.match(text, /approved once by the account owner[\s\S]*data\.gesdisc/);
+    const memory = { ...failed, errors: [{ url: 'https://data.gesdisc.earthdata.nasa.gov/3IMERG.20240403.nc4', message: 'out of memory' }] };
+    assert.doesNotMatch((await call('nasa_harmony_status', { job_id: JOB }, [[HARMONY, () => jsonResponse(memory)]], { earthdataToken: TOKEN })).text, /approved once/);
   });
 
   it('turns a rejected token into setup advice', async () => {
@@ -327,6 +386,8 @@ describe('wildfire-report prompt', () => {
     const args = prompt.toToolArgs({ place: 'Oregon', start_date: '2026-07-01', end_date: '2026-07-31', min_acres: '20000' });
     assert.deepEqual(args, { category: 'wildfires', limit: 50, start_date: '2026-07-01', end_date: '2026-07-31', mag_id: 'ac', mag_min: 20000 });
     assert.ok(resolveTool('nasa_eonet')!.inputSchema.safeParse(args).success);
+    assert.deepEqual(prompt.toToolArgs({}), { category: 'wildfires', limit: 50, mag_id: 'ac', mag_min: 20000 });
+    assert.deepEqual(prompt.toToolArgs({ place: 'Oregon' }), { category: 'wildfires', limit: 50 });
     assert.match(prompt.message({ place: 'Oregon' }), /for Oregon[\s\S]*FIRMS_MAP_KEY is not set, skip/);
   });
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineTool, READ_ONLY_REMOTE } from '../../tools/types';
 import { httpRequest } from '../../util/http';
-import { boundingBoxSchema, formatNumber, isoDate, type BoundingBox } from '../../util/validation';
+import { boundingBoxSchema, formatNumber, isoDate, shiftDate, todayUtc, type BoundingBox } from '../../util/validation';
 import { boundedText, buildUrl, json, jsonLines, sourceInfo, text, type QueryValue } from '../common';
 
 const SERVICE = 'NASA EONET API';
@@ -23,8 +23,8 @@ export const eonetInputSchema = z
       .describe('EONET category ID(s), comma-separated: drought, dustHaze, earthquakes, floods, landslides, manmade, seaLakeIce, severeStorms, snow, tempExtremes, volcanoes, waterColor, wildfires.')
       .optional(),
     days: z.int().min(1).max(3650).describe(`Only events active within this many prior days. Defaults to ${DEFAULT_DAYS} when no dates are given; cannot be combined with start_date or end_date.`).optional(),
-    start_date: isoDate('Only events active on or after this date (YYYY-MM-DD).').optional(),
-    end_date: isoDate('Only events active on or before this date (YYYY-MM-DD).').optional(),
+    start_date: isoDate('Only events active on or after this date (YYYY-MM-DD). Alone, it means from then until today.').optional(),
+    end_date: isoDate(`Only events active on or before this date (YYYY-MM-DD). Alone, it means the ${DEFAULT_DAYS} days up to it.`).optional(),
     bbox: boundingBoxSchema.describe('Only events inside west,south,east,north in decimal degrees. west > east crosses the antimeridian.').optional(),
     mag_id: z
       .enum(MAGNITUDE_IDS)
@@ -113,11 +113,14 @@ export const eonetTool = defineTool({
   inputSchema: eonetInputSchema,
   annotations: READ_ONLY_REMOTE,
   async handler({ args, ctx }) {
+    // EONET silently ignores a start or an end without the other.
+    const end = args.end_date ?? (args.start_date ? todayUtc(ctx.now()) : undefined);
+    const start = args.start_date ?? (end ? shiftDate(end, -DEFAULT_DAYS) : undefined);
     const shared = {
       category: args.category,
-      days: args.start_date || args.end_date ? undefined : (args.days ?? DEFAULT_DAYS),
-      start: args.start_date,
-      end: args.end_date,
+      days: start ? undefined : (args.days ?? DEFAULT_DAYS),
+      start,
+      end,
       source: args.source,
       status: args.status,
       limit: args.limit

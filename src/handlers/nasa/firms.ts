@@ -4,7 +4,7 @@ import { ConfigurationError, ToolInputError, UpstreamError } from '../../util/er
 import { CsvParseError, parseCsv } from '../../util/csv';
 import { httpRequest, looksLikeHtml, summarizeErrorBody } from '../../util/http';
 import { redact } from '../../util/redact';
-import { boundingBoxSchema, formatBoundingBox, isoDate, todayUtc, daysBetween, type BoundingBox } from '../../util/validation';
+import { boundingBoxSchema, formatBoundingBox, isoDate, shiftDate, todayUtc, daysBetween, type BoundingBox } from '../../util/validation';
 import { json, text } from '../common';
 
 const SERVICE = 'NASA FIRMS Area API';
@@ -146,8 +146,6 @@ export function buildFirmsRequest(args: FirmsArgs, mapKey: string, baseUrl = FIR
   return { url: `${baseUrl}/${segments.map((s) => encodeURIComponent(s).replace(/%2C/gi, ',')).join('/')}`, bbox, derivedFrom };
 }
 
-const shiftDate = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-
 /** Dates FIRMS has for a source, or undefined if it does not say. */
 async function sourceRange(ctx: ToolContext, mapKey: string, source: string): Promise<{ first: string; last: string } | undefined> {
   try {
@@ -271,6 +269,7 @@ export const firmsTool = defineTool({
         } else if (range) {
           const warning = availabilityWarning(args.source, range, start, args.date ? shiftDate(args.date, args.days - 1) : today);
           if (warning) base.warnings.push(warning);
+          else if (!args.date && args.days === 1) base.warnings.push(`This covers only ${today} (UTC) so far. Use days 2 to include yesterday.`);
         }
       }
       const detections = rows.slice(0, args.limit);

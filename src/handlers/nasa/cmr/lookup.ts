@@ -26,7 +26,7 @@ export const cmrLookupInputSchema = z
       .regex(/^C\d+-[A-Za-z0-9_]+$/, 'must be a CMR collection concept ID such as C2723754864-GES_DISC')
       .describe('Only records linked to this dataset (concept_id from nasa_cmr).')
       .optional(),
-    keyword: z.string().trim().min(2).max(200).describe('Free-text search. For citations it is matched against the title.').optional(),
+    keyword: z.string().trim().min(2).max(200).describe('Free-text search. For citations, every word must appear in the title.').optional(),
     doi: z.string().trim().min(3).max(200).describe('Citations only: DOI of the paper, e.g. 10.1175/JHM-D-15-0190.1.').optional(),
     limit: z.int().min(1).max(50).default(10).describe('Records per page (1-50).'),
     page: z.int().min(1).max(1000).default(1).describe('Page number, starting at 1.')
@@ -129,8 +129,9 @@ export const cmrLookupTool = defineTool({
     if (doi) form.set('identifier', doi.replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:)/i, ''));
     if (keyword && type === 'citations') {
       // CMR's keyword index does not cover citations. Its pattern syntax treats * and ? as wildcards.
-      form.set('title', `*${keyword.replace(/[*?\\]/g, '\\$&')}*`);
+      for (const word of keyword.split(/\s+/)) form.append('title[]', `*${word.replace(/[*?\\]/g, '\\$&')}*`);
       form.set('options[title][pattern]', 'true');
+      form.set('options[title][and]', 'true');
     } else if (keyword) {
       form.set('keyword', keyword);
     }

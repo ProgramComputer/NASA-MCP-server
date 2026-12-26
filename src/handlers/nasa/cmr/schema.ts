@@ -121,7 +121,7 @@ export const cmrInputSchema = z.strictObject({
     .optional(),
   polygon: areaSchema
     .describe(
-      'Area as a GeoJSON Polygon or MultiPolygon, or as text "lon1,lat1,...,lon1,lat1" (closed). Point order is corrected automatically. Up to about 280 points; holes are ignored; several polygons match records touching any of them.'
+      'Area as a GeoJSON Polygon or MultiPolygon, or as text "lon1,lat1,...,lon1,lat1" (closed). Clockwise shapes are corrected automatically. Up to roughly 300 points; holes are ignored; several polygons match records touching any of them. Edges spanning 180 degrees of longitude or more are read the short way round, so use bounding_box for those.'
     )
     .optional(),
   line: coordinateString('line', 2).describe('Line "lon1,lat1,lon2,lat2,...".').optional(),

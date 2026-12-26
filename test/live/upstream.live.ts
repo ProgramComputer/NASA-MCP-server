@@ -65,25 +65,38 @@ describe('live Earthdata lookups, events and imagery', { skip: skipLive }, () =>
   it('finds the Park Fire by place, date and size', async () => {
     const { text } = await run('nasa_eonet', { category: 'wildfires', start_date: '2024-07-20', end_date: '2024-07-31', bbox: '-124.5,32.5,-114,42', mag_id: 'ac', mag_min: 20000 });
     assert.match(text, /PARK Wildfire, Butte, California/);
+    const until = await run('nasa_eonet', { category: 'wildfires', end_date: '2024-07-24', limit: 5 });
+    assert.match(until.text, /"date":"2024-07-2/);
+    assert.doesNotMatch(until.text, /"date":"2026/);
   });
 
   it('draws fire detections over true colour, and flags a satellite with no data', async () => {
     const bbox = '-122.6,39.3,-120.6,40.8';
     const park = await run('nasa_gibs', { layer: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor,VIIRS_NOAA20_Thermal_Anomalies_375m_All', date: '2024-07-26', bbox });
     assert.match(park.text, /1024x768 image\/jpeg/);
-    assert.doesNotMatch(park.text, /looks blank/);
-    assert.match((await run('nasa_gibs', { layer: 'VIIRS_SNPP_CorrectedReflectance_TrueColor', date: '2026-12-19', bbox })).text, /looks blank/);
+    assert.doesNotMatch(park.text, /single colour/);
+    assert.match((await run('nasa_gibs', { layer: 'VIIRS_SNPP_CorrectedReflectance_TrueColor', date: '2026-12-19', bbox })).text, /single colour/);
+    assert.doesNotMatch((await run('nasa_gibs', { layer: 'VIIRS_NOAA20_Thermal_Anomalies_375m_All', date: '2026-08-15', bbox: '-90,35,-88,37' })).text, /single colour/, 'a few fires are not blank');
+    assert.doesNotMatch((await run('nasa_gibs', { layer: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor', date: '2024-12-26', bbox: '80,-80,82,-79' })).text, /single colour/, 'plain ice is not blank');
   });
 
   it('looks up keywords, variables and citations', async () => {
     assert.match((await run('nasa_cmr_keywords', { query: 'rain' })).text, /"keyword":"RAIN"/);
     assert.match((await run('nasa_cmr_lookup', { type: 'variables', collection_concept_id: 'C2723754864-GES_DISC', limit: 50 })).text, /"name":"precipitation"/);
     assert.match((await run('nasa_cmr_lookup', { type: 'citations', doi: '10.1175/JHM-D-15-0190.1' })).text, /https:\/\/doi\.org\/10\.1175/);
+    assert.match((await run('nasa_cmr_lookup', { type: 'citations', keyword: 'IMERG cyclone' })).text, /IMERG/);
   });
 
   it('accepts a clockwise GeoJSON area', async () => {
     const { result } = await run('nasa_cmr', { search_type: 'granules', collection_concept_id: 'C2734197957-LPCLOUD', temporal: '2024-07-26,2024-07-27', limit: 1, polygon: { type: 'Polygon', coordinates: [[[-122, 39.5], [-122, 40.5], [-121, 40.5], [-122, 39.5]]] } });
     assert.ok((cmrOutputSchema.parse(result.structuredContent).total_hits ?? 0) > 0);
+  });
+
+  it('searches the Arctic, not the rest of the planet, for a polygon around the pole', async () => {
+    const hits = async (area: Record<string, unknown>) =>
+      cmrOutputSchema.parse((await run('nasa_cmr', { search_type: 'granules', short_name: 'MOD021KM', temporal: '2024-07-26T00:00:00Z,2024-07-26T06:00:00Z', limit: 1, ...area })).result.structuredContent).total_hits ?? 0;
+    const [cap, box] = await Promise.all([hits({ polygon: '0,60,90,60,180,60,-90,60,0,60' }), hits({ bounding_box: '-180,60,180,90' })]);
+    assert.ok(cap > 0 && cap <= box * 1.2, `polygon ${cap}, box ${box}`);
   });
 
   it('reads Harmony options with EARTHDATA_TOKEN', { skip: process.env.EARTHDATA_TOKEN ? false : 'EARTHDATA_TOKEN not set' }, async () => {

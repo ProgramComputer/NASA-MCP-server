@@ -81,7 +81,7 @@ jobs:
           if-no-files-found: ignore
 
   audit:
-    name: production dependency audit
+    name: dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -93,5 +93,6 @@ jobs:
           node-version: '24.x'
           cache: npm
       - run: npm ci
-      - name: npm audit (runtime dependencies, high and above)
-        run: npm audit --omit=dev --audit-level=high
+      # The packages bundled into dist/index.js are listed as devDependencies, so --omit=dev would skip them.
+      - name: npm audit (high and above)
+        run: npm audit --audit-level=high

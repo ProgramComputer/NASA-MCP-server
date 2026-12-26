@@ -1,3 +1,4 @@
+import { deflateSync, inflateSync } from 'node:zlib';
 import { z } from 'zod';
 import { defineTool, READ_ONLY_REMOTE } from '../../tools/types';
 import { ToolInputError, UpstreamError } from '../../util/errors';
@@ -23,7 +24,7 @@ export const gibsInputSchema = z.strictObject({
     .refine((value) => value.split(',').length <= MAX_LAYERS, { message: `at most ${MAX_LAYERS} layers can be combined` })
     .describe(
       'GIBS layer identifier, or up to 5 separated by commas and drawn bottom to top. True colour: VIIRS_NOAA20_CorrectedReflectance_TrueColor (2018 on), MODIS_Terra_CorrectedReflectance_TrueColor (2000 on). ' +
-        'Add ",VIIRS_NOAA20_Thermal_Anomalies_375m_All" to mark active fires in red.'
+        'Add ",VIIRS_NOAA20_Thermal_Anomalies_375m_All" to mark active fires in red from 2020 on, or ",MODIS_Combined_Thermal_Anomalies_All" before that.'
     ),
   date: isoDate('Imagery date (YYYY-MM-DD).'),
   format: z.enum(['png', 'jpg', 'jpeg']).describe('Image format. Defaults to jpg when a true-colour layer is included, otherwise png.').optional(),
@@ -39,10 +40,30 @@ export const gibsInputSchema = z.strictObject({
     .describe('Area as west,south,east,north in decimal degrees (EPSG:4326). Defaults to the whole globe.')
 });
 
-/** A single-colour image compresses to almost nothing: the layer has no data for that place and day. */
-export function looksBlank(bytes: number, pixels: number, mimeType: string): boolean {
-  if (pixels < 10_000) return false;
-  return bytes / pixels < (mimeType === 'image/jpeg' ? 0.012 : 0.005);
+/** Whether every pixel row of a PNG is identical, which for map imagery means a single colour. */
+function isUniformPng(image: Buffer): boolean {
+  const height = image.readUInt32BE(20);
+  const data: Buffer[] = [];
+  for (let at = 8; at + 8 <= image.length; ) {
+    const length = image.readUInt32BE(at);
+    if (image.toString('latin1', at + 4, at + 8) === 'IDAT') data.push(image.subarray(at + 8, at + 8 + length));
+    at += length + 12;
+  }
+  const rows = inflateSync(Buffer.concat(data));
+  const size = rows.length / height;
+  for (let y = 1; y < height; y++) if (rows.compare(rows, 0, size, y * size, (y + 1) * size) !== 0) return false;
+  return true;
+}
+
+/** A single-colour image: the layer has no data for that place and day. */
+export function isBlank(image: Buffer, mimeType: string): boolean {
+  try {
+    if (mimeType === 'image/png') return isUniformPng(image);
+    // A one-colour JPEG repeats one short pattern (about 200 bytes once compressed); even plain ice sheets take over 1000.
+    return image.length > 600 && deflateSync(image).length < 400;
+  } catch {
+    return false;
+  }
 }
 
 export const gibsTool = defineTool({
@@ -102,13 +123,16 @@ export const gibsTool = defineTool({
         ?.replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
+      if (/msShapefileOpen/.test(message ?? '')) {
+        throw new UpstreamError(SERVICE, 'invalid_response', `One of these layers has no data file for ${args.date}. VIIRS_NOAA20 fire detections start in 2020; use MODIS_Combined_Thermal_Anomalies_All for earlier dates.`);
+      }
       throw new UpstreamError(SERVICE, 'invalid_response', `${SERVICE} did not return an image: ${message ?? summarizeErrorBody(response.text(), contentType)}`);
     }
     const source = sourceInfo(ctx, SERVICE, response.url);
-    const blank = looksBlank(response.body.length, width * height, contentType);
-    const metadata = { layer: args.layer, date: args.date, bbox: args.bbox, width, height, mimeType: contentType, looks_blank: blank, source };
+    const blank = isBlank(response.body, contentType);
+    const metadata = { layer: args.layer, date: args.date, bbox: args.bbox, width, height, mimeType: contentType, blank, source };
     const note = blank
-      ? ' The image looks blank: this layer probably has no data (or nothing detected) for this place and date. Try another date, or another satellite such as VIIRS_NOAA20 or MODIS_Terra.'
+      ? ' The image is a single colour: the layer has no data, or nothing was detected, for this place and date. For imagery, try another date or satellite, such as VIIRS_NOAA20 or VIIRS_NOAA21.'
       : '';
     return {
       content: [

@@ -69,7 +69,7 @@ function jobText(job: any): string {
   if (job.status === 'successful' || job.status === 'complete_with_errors') return `${state} Downloading the files needs the same Earthdata Login.`;
   if (job.status === 'paused') return `${state} Harmony pauses large jobs after a few files so you can check them; resume it with nasa_harmony_control.`;
   if (job.status === 'running' || job.status === 'accepted' || job.status === 'previewing') return `${state} Check again with nasa_harmony_status.`;
-  if (job.status === 'failed' && JSON.stringify(job.errors ?? job.message ?? '').includes('403')) {
+  if (job.status === 'failed' && [job.message, ...(job.errors ?? []).map((error: any) => error.message)].some((message) => /\b403 error\b/.test(String(message)))) {
     return `${state} NASA's archive refused the file. Each data center has to be approved once by the account owner: open the failed file's url below in a browser, sign in to Earthdata and accept, then submit again.`;
   }
   return state;
@@ -114,7 +114,7 @@ export const harmonySubmitInputSchema = z
     format: z.string().trim().regex(/^[\w.+-]+\/[\w.+-]+(;[\w=.+-]+)?$/, 'must be a MIME type such as application/netcdf').describe('Output MIME type from nasa_harmony_options, e.g. application/netcdf or image/tiff.').optional(),
     output_crs: z.string().trim().min(1).max(200).describe('Output projection, e.g. EPSG:4326.').optional(),
     concatenate: z.boolean().describe('Join the results into one file, if the dataset supports it.').optional(),
-    max_files: z.int().min(1).max(2000).default(10).describe('Maximum number of input files to process. Raise it only after checking how many files match.')
+    max_files: z.int().min(1).max(2000).describe('Maximum number of input files to process. Defaults to 10, or to all of granule_ids. Raise it only after checking how many files match.').optional()
   })
   .superRefine((args, ctx) => {
     if (args.start_date && args.end_date && args.start_date > args.end_date) ctx.addIssue({ code: 'custom', message: 'start_date must not be after end_date' });
@@ -152,7 +152,7 @@ export const harmonySubmitTool = defineTool({
       format: args.format,
       outputCrs: args.output_crs,
       concatenate: args.concatenate,
-      maxResults: args.max_files,
+      maxResults: args.max_files ?? args.granule_ids?.length ?? 10,
       forceAsync: true
     }, args.shape ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: areaToGeoJson(args.shape) }] } : undefined);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loosely typed upstream JSON
