@@ -1,6 +1,7 @@
 {
   "name": "@programcomputer/nasa-mcp-server",
-  "version": "1.3.1",
+  "version": "1.4.0",
+  "mcpName": "io.github.ProgramComputer/nasa-mcp-server",
   "description": "Model Context Protocol (MCP) server for NASA and JPL public APIs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -36,6 +37,10 @@
     "cmr",
     "mast",
     "tess",
+    "firms",
+    "gibs",
+    "wildfire",
+    "harmony",
     "mcp",
     "model-context-protocol"
   ],

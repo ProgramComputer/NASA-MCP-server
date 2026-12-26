@@ -19,6 +19,7 @@ export function serverEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
   delete env.NASA_API_KEY;
   delete env.FIRMS_MAP_KEY;
+  delete env.EARTHDATA_TOKEN;
   return env;
 }
 

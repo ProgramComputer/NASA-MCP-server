@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.0
+
+Wildfire answers were wrong by default and are fixed, and Earthdata searches now cover keywords, variables, services, web tools and citations. Everything new works without a key except the optional Harmony tools.
+
+### Fixes
+
+- **`nasa_firms` uses NOAA-20 by default** (`VIIRS_NOAA20_NRT`). The old default, Suomi NPP, has no near real-time data after 2026-11-02, so the tool reported no fires anywhere. An empty result now also says when FIRMS has no data for that source and date, instead of looking like "no fires".
+- **`nasa_gibs` images of small areas are sharp.** The default was 2 pixels per degree (a 1-degree area came back as 2x2 pixels) and the maximum was 40. Without `resolution`, the longest side is now 1024 pixels, and any `resolution` works as long as each side stays within 4096 pixels.
+
+### New
+
+- `nasa_cmr_lookup`: a dataset's variables, access services, web tools and citations, by dataset, keyword or DOI.
+- `nasa_cmr_keywords`: official NASA terms for everyday words, with definitions.
+- `nasa_eonet` filters by `start_date`/`end_date`, `bbox` and size (`mag_id`, `mag_min`, `mag_max`), and shows each event's size. Sizes in acres also match fires reported in hectares, and the other way round.
+- `nasa_gibs` stacks up to 5 layers, for example fire detections over true-colour imagery, and says when an image looks blank.
+- `nasa_cmr` accepts a GeoJSON Polygon or MultiPolygon as `polygon`, and corrects the point order that CMR would reject.
+- `wildfire-report` prompt: finds a fire and combines imagery, fire detections, weather and datasets.
+- With `EARTHDATA_TOKEN` set, `nasa_harmony_options`, `nasa_harmony_submit`, `nasa_harmony_status` and `nasa_harmony_control` crop, convert and reproject files with NASA Harmony. They are not listed otherwise. Submit and control change jobs on your Earthdata account; every other tool is still read-only.
+- The server tells AI apps how to find a dataset, check that it has data for the place and time, and explain how to get it.
+- Listed in the MCP registry as `io.github.ProgramComputer/nasa-mcp-server`.
+
+### Changes to existing results
+
+- `nasa_gibs` returns JPEG by default for true-colour layers (pass `format: "png"` for the old format) and rejects images over 5 MB.
+- `nasa_eonet` no longer advertises a default for `days`; it is still 60 when no dates are given.
+
 ## 1.3.1
 
 The server now ships as a single bundled file with no runtime dependencies, so it starts faster; code that imports it as a library must install `@modelcontextprotocol/sdk` and `zod` itself for its TypeScript types.

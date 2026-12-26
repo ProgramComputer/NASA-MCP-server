@@ -47,10 +47,47 @@ describe('live CMR', { skip: skipLive }, () => {
   });
 
   it('upstream validation errors surface as status error', async () => {
-    const result = await server().callTool('nasa_cmr', { polygon: '0,0,0,1,1,1,1,0,0,0' });
+    const result = await server().callTool('nasa_cmr', { polygon: '0,0,2,2,2,0,0,2,0,0' });
     const env = cmrOutputSchema.parse(result.structuredContent);
     assert.equal(env.status, 'error');
     assert.equal(env.error?.http_status, 400);
+  });
+});
+
+describe('live Earthdata lookups, events and imagery', { skip: skipLive }, () => {
+  const run = async (name: string, args: Record<string, unknown>) => {
+    const result = await server().callTool(name, args);
+    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+    assert.equal(result.isError, undefined, text);
+    return { result, text };
+  };
+
+  it('finds the Park Fire by place, date and size', async () => {
+    const { text } = await run('nasa_eonet', { category: 'wildfires', start_date: '2024-07-20', end_date: '2024-07-31', bbox: '-124.5,32.5,-114,42', mag_id: 'ac', mag_min: 20000 });
+    assert.match(text, /PARK Wildfire, Butte, California/);
+  });
+
+  it('draws fire detections over true colour, and flags a satellite with no data', async () => {
+    const bbox = '-122.6,39.3,-120.6,40.8';
+    const park = await run('nasa_gibs', { layer: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor,VIIRS_NOAA20_Thermal_Anomalies_375m_All', date: '2024-07-26', bbox });
+    assert.match(park.text, /1024x768 image\/jpeg/);
+    assert.doesNotMatch(park.text, /looks blank/);
+    assert.match((await run('nasa_gibs', { layer: 'VIIRS_SNPP_CorrectedReflectance_TrueColor', date: '2026-12-19', bbox })).text, /looks blank/);
+  });
+
+  it('looks up keywords, variables and citations', async () => {
+    assert.match((await run('nasa_cmr_keywords', { query: 'rain' })).text, /"keyword":"RAIN"/);
+    assert.match((await run('nasa_cmr_lookup', { type: 'variables', collection_concept_id: 'C2723754864-GES_DISC', limit: 50 })).text, /"name":"precipitation"/);
+    assert.match((await run('nasa_cmr_lookup', { type: 'citations', doi: '10.1175/JHM-D-15-0190.1' })).text, /https:\/\/doi\.org\/10\.1175/);
+  });
+
+  it('accepts a clockwise GeoJSON area', async () => {
+    const { result } = await run('nasa_cmr', { search_type: 'granules', collection_concept_id: 'C2734197957-LPCLOUD', temporal: '2024-07-26,2024-07-27', limit: 1, polygon: { type: 'Polygon', coordinates: [[[-122, 39.5], [-122, 40.5], [-121, 40.5], [-122, 39.5]]] } });
+    assert.ok((cmrOutputSchema.parse(result.structuredContent).total_hits ?? 0) > 0);
+  });
+
+  it('reads Harmony options with EARTHDATA_TOKEN', { skip: process.env.EARTHDATA_TOKEN ? false : 'EARTHDATA_TOKEN not set' }, async () => {
+    assert.match((await run('nasa_harmony_options', { collection_concept_id: 'C1996881146-POCLOUD' })).text, /application\/x-netcdf4|application\/netcdf/);
   });
 });
 

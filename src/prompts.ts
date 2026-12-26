@@ -41,7 +41,38 @@ function describeCall(tool: string, toolArgs: Record<string, unknown>): string {
 
 const apodArgs = (args: Record<string, string>) => pick(args, { date: asText, start_date: asText, end_date: asText });
 
+const wildfireArgs = (args: Record<string, string>) => ({
+  category: 'wildfires',
+  limit: 50,
+  ...pick(args, { bbox: asText, start_date: asText, end_date: asText }),
+  ...(args.min_acres ? { mag_id: 'ac', mag_min: numberOrText(args.min_acres) } : {})
+});
+
 export const PROMPTS: PromptDefinition[] = [
+  {
+    name: 'wildfire-report',
+    aliases: [],
+    description: 'Find a wildfire and report on it with satellite imagery, fire detections, weather and related datasets',
+    arguments: [
+      { name: 'place', description: 'Where to look, e.g. "Oregon" or a fire name; defaults to the largest recent fire', required: false },
+      { name: 'bbox', description: 'Area as west,south,east,north, if you know it', required: false },
+      { name: 'start_date', description: 'Start of the period (YYYY-MM-DD)', required: false },
+      { name: 'end_date', description: 'End of the period (YYYY-MM-DD)', required: false },
+      { name: 'min_acres', description: 'Smallest fire to consider, in acres', required: false }
+    ],
+    tool: 'nasa_eonet',
+    toToolArgs: wildfireArgs,
+    message: (args) =>
+      [
+        `Write a short wildfire report${args.place ? ` for ${args.place}` : ''}.`,
+        `1. ${describeCall('nasa_eonet', wildfireArgs(args))}${args.place && !args.bbox ? ` Add a bbox that covers ${args.place}.` : ''} Pick the fire that fits best; if nothing narrows it down, take the largest.`,
+        '2. Use nasa_gibs for a box about 1 degree wide around it, with layer VIIRS_NOAA20_CorrectedReflectance_TrueColor,VIIRS_NOAA20_Thermal_Anomalies_375m_All (red marks active fires). EONET often gives the day a fire started, so look at that date and one to three days later and keep the clearest view.',
+        '3. Use nasa_firms with the same box and date for fire counts and intensity (frp, in megawatts). For dates more than about three months ago use source VIIRS_NOAA20_SP. If FIRMS_MAP_KEY is not set, skip this step, say so, and rely on the red dots.',
+        '4. Use nasa_power at the fire for the week around the date: T2M_MAX, RH2M, WS10M_MAX and PRECTOTCORR, community AG. Values of -999 are missing data.',
+        '5. Use nasa_cmr for up to 5 datasets about active fires or burned area that cover the place and dates.',
+        'Then summarize: where and how big (EONET often keeps an early size, so call it that), what the satellite saw, whether the weather was hot, dry or windy, and which datasets to use next. Say which steps had no data. This is not an emergency source: point to local authorities for safety decisions.'
+      ].join('\n')
+  },
   {
     name: 'nasa/get-astronomy-picture',
     aliases: [],

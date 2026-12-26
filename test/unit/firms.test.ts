@@ -19,7 +19,7 @@ function everything(result: CallToolResult): string {
 
 describe('FIRMS request construction', () => {
   it('uses FIRMS_MAP_KEY in the documented path, never NASA_API_KEY', async () => {
-    const { fetch, calls } = firms(`${VIIRS_HEADER}\n`);
+    const { fetch, calls } = firms(`${VIIRS_HEADER}\n1.5,2.5,330,0.4,0.4,2026-09-20,0130,Terra,MODIS,n,6.1NRT,290,5.5,N\n`);
     await executeTool(tool, { bbox: '-10,-5,10,5', days: 3, date: '2026-09-20', source: 'MODIS_NRT' }, testContext(fetch));
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url.pathname, `/api/area/csv/${TEST_FIRMS_KEY}/MODIS_NRT/-10,-5,10,5/3/2026-09-20`);
@@ -27,10 +27,10 @@ describe('FIRMS request construction', () => {
     assert.doesNotMatch(calls[0].url.toString(), new RegExp(TEST_NASA_KEY));
   });
 
-  it('defaults to VIIRS_SNPP_NRT, one day and no date', () => {
+  it('defaults to VIIRS_NOAA20_NRT, one day and no date', () => {
     const args = firmsInputSchema.parse({ bbox: [0, 0, 1, 1] });
     const { url } = buildFirmsRequest(args, TEST_FIRMS_KEY);
-    assert.equal(url, `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${TEST_FIRMS_KEY}/VIIRS_SNPP_NRT/0,0,1,1/1`);
+    assert.equal(url, `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${TEST_FIRMS_KEY}/VIIRS_NOAA20_NRT/0,0,1,1/1`);
   });
 
   it('converts latitude/longitude/radius_km to a bbox with latitude-dependent longitude span', () => {

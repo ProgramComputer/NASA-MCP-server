@@ -30,6 +30,11 @@ export function json(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+/** A JSON array with one item per line: readable, and about half the size of {@link json}. */
+export function jsonLines(items: readonly unknown[]): string {
+  return `[\n${items.map((item) => JSON.stringify(item)).join(',\n')}\n]`;
+}
+
 /** Rejects oversized text instead of flooding the client's context. */
 export function boundedText(value: string, service: string, hint: string): TextContent {
   if (value.length > MAX_TEXT_CHARS) {

@@ -27,6 +27,16 @@ describe('documentation examples', () => {
     assert.ok(covered.size >= 20, `examples cover ${covered.size} tools`);
   });
 
+  it('MCP registry files describe this exact package', () => {
+    const read = (name: string) => JSON.parse(readFileSync(join(repoRoot, name), 'utf8'));
+    const [pkg, server] = [read('package.json'), read('server.json')];
+    // The registry checks mcpName in the published package, and never accepts the same version twice.
+    assert.equal(server.name, pkg.mcpName);
+    assert.equal(server.version, pkg.version);
+    assert.deepEqual(server.packages.map((p: { identifier: string; version: string }) => [p.identifier, p.version]), [[pkg.name, pkg.version]]);
+    assert.ok(server.description.length <= 100, 'the registry allows 100 characters');
+  });
+
   it('README examples use tool names that exist', () => {
     const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
     for (const [, name] of readme.matchAll(/`((?:nasa|jpl)_[a-z_]+)`/g)) {

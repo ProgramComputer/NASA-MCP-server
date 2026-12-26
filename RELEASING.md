@@ -17,7 +17,7 @@ npm's OIDC authorizes `npm stage publish` and `npm publish` only. Approving a st
 
 ## Release steps
 
-1. Merge the release PR once CI is green on every platform. The PR sets the version in `package.json`/`package-lock.json` and adds a `## X.Y.Z` section to `CHANGELOG.md`.
+1. Merge the release PR once CI is green on every platform. The PR sets the version in `package.json`/`package-lock.json` and `server.json` (twice) and adds a `## X.Y.Z` section to `CHANGELOG.md`.
 2. Tag the merged commit on `main` with an annotated tag (tags are immutable; never move or reuse one):
    ```bash
    git fetch origin && git checkout origin/main
@@ -45,6 +45,8 @@ npm's OIDC authorizes `npm stage publish` and `npm publish` only. Approving a st
    npm dist-tag add @programcomputer/nasa-mcp-server@X.Y.Z latest
    ```
 8. Confirm `npm view @programcomputer/nasa-mcp-server dist-tags.latest` is `X.Y.Z` and that `npx -y @programcomputer/nasa-mcp-server@latest --version` prints it from a fresh cache. Then publish the GitHub Release with the version, commit, notes and the workflow run link.
+
+9. List the version in the [MCP registry](https://registry.modelcontextprotocol.io): `gh workflow run publish-mcp-registry.yml -f tag=vX.Y.Z`. It signs in with GitHub's OIDC, so no secret is needed. The registry checks `mcpName` in the published npm package, so run it only after step 5, and it never accepts the same version twice.
 
 ## If something fails
 

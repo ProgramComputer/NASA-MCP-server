@@ -1,0 +1,66 @@
+name: Publish to MCP Registry
+
+# Lists an already published npm version in the MCP registry. Run it manually
+# from main after the release is approved on npm; see RELEASING.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that is live on npm (for example v1.4.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-registry
+  cancel-in-progress: false
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.42
+  MCP_PUBLISHER_SHA256: f4d61a0bff64fb829bb9be5baaa09e9d1fa3f63ada3f25d2017ce3a4109ba694
+
+jobs:
+  publish:
+    if: github.repository == 'ProgramComputer/NASA-MCP-server'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validate inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          REF: ${{ github.ref }}
+        run: |
+          [[ "$REF" == "refs/heads/main" ]] || { echo "::error::Run this workflow from main (got $REF)"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like v1.2.3"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: server.json must match the tag and the published package
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          [[ "$(jq -r '.version' server.json)" == "$version" && "$(jq -r '.packages[0].version' server.json)" == "$version" ]] || { echo "::error::server.json is not at $version"; exit 1; }
+          published=$(npm view "$(jq -r '.packages[0].identifier' server.json)@$version" mcpName)
+          [[ "$published" == "$(jq -r '.name' server.json)" ]] || { echo "::error::npm has no $version with a matching mcpName (got '$published')"; exit 1; }
+
+      - name: Download mcp-publisher
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --output mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  mcp-publisher.tar.gz" | sha256sum --check
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

@@ -19,6 +19,7 @@ Usage: nasa-mcp-server [--nasa-api-key KEY] [--firms-map-key KEY] [--version] [-
 Environment:
   NASA_API_KEY      api.nasa.gov key (NEO, InSight weather, Mars Rover Photos)
   FIRMS_MAP_KEY     FIRMS MAP_KEY (nasa_firms)
+  EARTHDATA_TOKEN   Earthdata Login token; turns on the NASA Harmony tools
   MCP_TRANSPORT     stdio (default) or http
   MCP_HTTP_HOST     HTTP bind host (default 127.0.0.1)
   MCP_HTTP_PORT     HTTP port (default 3000; PORT is also honoured)

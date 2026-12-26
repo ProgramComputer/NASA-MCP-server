@@ -16,7 +16,7 @@ import { findPrompt, missingPromptArguments, PROMPTS } from './prompts';
 import { matchTemplate, RESOURCE_TEMPLATES } from './resource-templates';
 import { DEFAULT_RESOURCE_LIMITS, ResourceStore, type ResourceStoreLimits } from './resources';
 import { executeTool, type CallToolResult } from './tools/execute';
-import { listTools, resolveTool, TOOL_DEFINITIONS, legacyAliases } from './tools/registry';
+import { availableTools, listTools, resolveTool, TOOL_DEFINITIONS, legacyAliases } from './tools/registry';
 import type { ToolContext } from './tools/types';
 import { ConfigurationError, ToolInputError, UpstreamError } from './util/errors';
 import type { FetchLike } from './util/http';
@@ -48,6 +48,27 @@ const defaultLogError = (message: string) => {
   process.stderr.write(`${redact(message)}\n`);
 };
 
+/** Tells the model how the tools fit together; tool descriptions cover each one on its own. */
+export function serverInstructions(config: ServerConfig): string {
+  return [
+    'Public NASA and JPL data. This server is not affiliated with NASA.',
+    '',
+    'Finding an Earth science dataset:',
+    '1. Find. If the topic is in everyday words, get the official term from nasa_cmr_keywords, then search nasa_cmr collections. Prefer has_granules true. Offer two or three good matches and say how they differ (resolution, dates, processing level).',
+    '2. Check. A collection often claims global coverage it does not have. Before recommending one for a place and time, search nasa_cmr granules with its concept_id, the area and the dates. If total_hits is 0, say so and try another dataset or a wider range; never assume data exists.',
+    `3. Get. Explain how to obtain it: the granule links (most need a free Earthdata Login), or the earthaccess Python library with a short snippet using the short_name, area and dates. nasa_cmr_lookup lists variables, web tools and access services. ${
+      config.earthdataToken
+        ? 'nasa_harmony_options and nasa_harmony_submit can crop or convert many datasets first; submit only when the user wants files made, and keep max_files small until they confirm.'
+        : 'Cropping and converting with NASA Harmony needs EARTHDATA_TOKEN to be set on this server.'
+    }`,
+    'To continue any nasa_cmr search, pass only its next_cursor.',
+    '',
+    'Natural events: nasa_eonet finds the event; its position and dates then feed nasa_gibs (imagery; add a thermal anomalies layer to mark fires), nasa_firms (fire detections, needs FIRMS_MAP_KEY), nasa_power (daily weather) and nasa_cmr (datasets).',
+    '',
+    'Say when a result is empty, blank or missing data instead of filling the gap, and give dates and sources with numbers.'
+  ].join('\n');
+}
+
 const argsSchema = z.record(z.string(), z.unknown()).optional();
 const stringArgsSchema = z.record(z.string(), z.string()).optional();
 
@@ -70,7 +91,7 @@ export function createNasaMcpServer(options: CreateServerOptions = {}): NasaMcpS
         logging: {}
       },
       instructions:
-        'Read-only access to public NASA and JPL APIs. nasa_cmr returns a compact envelope with next_cursor; continue a search by passing only the cursor.'
+        serverInstructions(context.config)
     }
   );
 
@@ -88,7 +109,7 @@ export function createNasaMcpServer(options: CreateServerOptions = {}): NasaMcpS
     return executeTool(definition, args, context, { resources, logError });
   };
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools(context.config) }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => callTool(request.params.name, request.params.arguments));
 
@@ -155,7 +176,7 @@ export function createNasaMcpServer(options: CreateServerOptions = {}): NasaMcpS
   server.setRequestHandler(
     z.object({ method: z.literal('tools/manifest'), params: z.object({}).passthrough().optional() }),
     async () => ({
-      apis: TOOL_DEFINITIONS.map((definition) => ({ name: definition.name, id: legacyAliases(definition.name)[0], description: definition.description }))
+      apis: availableTools(context.config).map((definition) => ({ name: definition.name, id: legacyAliases(definition.name)[0], description: definition.description }))
     })
   );
 

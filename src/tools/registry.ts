@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { apodTool } from '../handlers/nasa/apod';
+import type { ServerConfig } from '../config';
 import { cmrTool } from '../handlers/nasa/cmr';
+import { cmrKeywordsTool, cmrLookupTool } from '../handlers/nasa/cmr/lookup';
 import { donkiTool } from '../handlers/nasa/donki';
 import { eonetTool } from '../handlers/nasa/eonet';
 import { epicTool } from '../handlers/nasa/epic';
 import { exoplanetTool } from '../handlers/nasa/exoplanet';
 import { firmsTool } from '../handlers/nasa/firms';
 import { gibsTool } from '../handlers/nasa/gibs';
+import { harmonyControlTool, harmonyOptionsTool, harmonyStatusTool, harmonySubmitTool } from '../handlers/nasa/harmony';
 import { imagesTool } from '../handlers/nasa/images';
 import { insightTool } from '../handlers/nasa/insight';
 import { marsRoverTool } from '../handlers/nasa/mars_rover';
@@ -42,6 +45,12 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   epicTool,
   gibsTool,
   cmrTool,
+  cmrLookupTool,
+  cmrKeywordsTool,
+  harmonyOptionsTool,
+  harmonySubmitTool,
+  harmonyStatusTool,
+  harmonyControlTool,
   firmsTool,
   imagesTool,
   exoplanetTool,
@@ -130,8 +139,13 @@ export interface ListedTool {
 
 let listedCache: ListedTool[] | undefined;
 
-/** tools/list payload, generated from the same schemas used for validation. */
-export function listTools(): ListedTool[] {
+/** Tools usable with this configuration. */
+export function availableTools(config: ServerConfig): ToolDefinition[] {
+  return TOOL_DEFINITIONS.filter((definition) => !definition.requires || config[definition.requires]);
+}
+
+/** tools/list payload, generated from the same schemas used for validation. Without a config, every tool is listed. */
+export function listTools(config?: ServerConfig): ListedTool[] {
   listedCache ??= TOOL_DEFINITIONS.map((definition) => ({
     name: definition.name,
     title: definition.title,
@@ -140,5 +154,7 @@ export function listTools(): ListedTool[] {
     ...(definition.outputSchema ? { outputSchema: toJsonSchema(definition.outputSchema, 'output') } : {}),
     ...(definition.annotations ? { annotations: { title: definition.title, ...definition.annotations } } : {})
   }));
-  return listedCache;
+  if (!config) return listedCache;
+  const names = new Set(availableTools(config).map((definition) => definition.name));
+  return listedCache.filter((tool) => names.has(tool.name));
 }

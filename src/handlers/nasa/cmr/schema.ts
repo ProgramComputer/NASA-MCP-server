@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { areaSchema } from '../../../util/geometry';
 import { boundingBoxSchema, isValidLonLat, parseCoordinatePairs } from '../../../util/validation';
 
 export const SEARCH_TYPES = ['collections', 'granules'] as const;
@@ -118,14 +119,10 @@ export const cmrInputSchema = z.strictObject({
   })
     .describe('Point "lon,lat".')
     .optional(),
-  polygon: coordinateString('polygon', 4, (pairs, ctx) => {
-    const first = pairs[0];
-    const last = pairs[pairs.length - 1];
-    if (first && last && (first[0] !== last[0] || first[1] !== last[1])) {
-      ctx.addIssue({ code: 'custom', message: 'polygon must be closed (last point equal to the first)' });
-    }
-  })
-    .describe('Polygon "lon1,lat1,...,lon1,lat1": closed, counter-clockwise (CMR rejects clockwise rings).')
+  polygon: areaSchema
+    .describe(
+      'Area as a GeoJSON Polygon or MultiPolygon, or as text "lon1,lat1,...,lon1,lat1" (closed). Point order is corrected automatically. Up to about 280 points; holes are ignored; several polygons match records touching any of them.'
+    )
     .optional(),
   line: coordinateString('line', 2).describe('Line "lon1,lat1,lon2,lat2,...".').optional(),
   circle: z

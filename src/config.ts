@@ -7,6 +7,8 @@ export interface ServerConfig {
   nasaApiKey?: string;
   /** FIRMS MAP_KEY (distinct from the api.nasa.gov key). */
   firmsMapKey?: string;
+  /** Earthdata Login bearer token; enables the Harmony tools. */
+  earthdataToken?: string;
   /** CMR search root, without trailing slash. */
   cmrBaseUrl: string;
 }
@@ -56,9 +58,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   const config: ServerConfig = {
     nasaApiKey: clean(argValue(argv, '--nasa-api-key')) ?? clean(env.NASA_API_KEY),
     firmsMapKey: clean(argValue(argv, '--firms-map-key')) ?? clean(env.FIRMS_MAP_KEY),
+    earthdataToken: clean(env.EARTHDATA_TOKEN),
     cmrBaseUrl: parseCmrBaseUrl(clean(env.NASA_MCP_CMR_URL))
   };
   registerSecret(config.nasaApiKey);
   registerSecret(config.firmsMapKey);
+  registerSecret(config.earthdataToken);
   return config;
 }
